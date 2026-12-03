@@ -119,6 +119,16 @@ function resolveVariant(appVariant, isAndroidNightly) {
         fallbackRelativePath: "./.secrets/GoogleService-Info.debug.plist",
       }),
     },
+    // The fork's own app: it installs beside the store app and pairs on its own. It has no
+    // Firebase file, so push notifications do not work in it.
+    fork: {
+      name: "AI",
+      androidIcon: "./assets/images/flavours-launcher.png",
+      splashImage: "./assets/images/flavours-launcher.png",
+      packageId: "sh.paseo.fork",
+      googleServicesFile: undefined,
+      googleServiceInfoPlist: undefined,
+    },
   };
 
   return variants[appVariant] ?? variants.production;
@@ -170,10 +180,14 @@ module.exports = ({ config } = {}) => {
         : {}),
     },
     android: {
+      ...(variant.androidIcon ? { icon: variant.androidIcon } : {}),
       adaptiveIcon: {
-        backgroundColor: "#000000",
-        foregroundImage: "./assets/images/android-icon-foreground.png",
-        monochromeImage: "./assets/images/android-icon-monochrome.png",
+        backgroundColor: variant.androidIcon ? "#ffffff" : "#000000",
+        foregroundImage: variant.androidIcon ?? "./assets/images/android-icon-foreground.png",
+        // The themed-icon silhouette is Paseo's mark, so the fork's app goes without one.
+        ...(variant.androidIcon
+          ? {}
+          : { monochromeImage: "./assets/images/android-icon-monochrome.png" }),
       },
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
@@ -209,12 +223,13 @@ module.exports = ({ config } = {}) => {
       [
         "expo-splash-screen",
         {
-          image: "./assets/images/splash-icon.png",
+          image: variant.splashImage ?? "./assets/images/splash-icon.png",
           imageWidth: 200,
           resizeMode: "contain",
           backgroundColor: "#ffffff",
           dark: {
-            backgroundColor: "#000000",
+            // The fork's logo sits on a white tile, so its splash stays white in dark mode.
+            backgroundColor: variant.splashImage ? "#ffffff" : "#000000",
           },
         },
       ],
@@ -253,6 +268,7 @@ module.exports = ({ config } = {}) => {
     },
     extra: {
       fdroidBuild: isFdroidBuild,
+      forkBuild: appVariant === "fork",
       profileBuild: isProfileBuild,
       watchdogBuild: isWatchdogBuild,
       ...(appConfigVersion.nightlyVersion
