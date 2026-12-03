@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -11,6 +11,7 @@ import Animated, {
 import MaskedView from "@react-native-masked-view/masked-view";
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Rect, Stop } from "react-native-svg";
 import { PaseoLogo } from "@/components/icons/paseo-logo";
+import { isForkBuild } from "@/constants/build-profile";
 import {
   MOBILE_SPLASH_LOGO_SIZE,
   SPLASH_SHIMMER_DURATION_MS,
@@ -22,6 +23,10 @@ const styles = StyleSheet.create({
   logo: {
     // Optical: the glyph sits right of the SVG's centre. The launch splash centres the glyph.
     transform: [{ translateX: -4 }],
+  },
+  forkLogo: {
+    width: MOBILE_SPLASH_LOGO_SIZE,
+    height: MOBILE_SPLASH_LOGO_SIZE,
   },
   shimmerMask: {
     width: MOBILE_SPLASH_LOGO_SIZE,
@@ -49,6 +54,18 @@ const styles = StyleSheet.create({
     height: MOBILE_SPLASH_LOGO_SIZE,
   },
 });
+
+function SplashMark({ color }: StartupSplashLogoProps) {
+  if (isForkBuild) {
+    return (
+      <Image
+        source={require("../../../assets/images/flavours-launcher.png")}
+        style={styles.forkLogo}
+      />
+    );
+  }
+  return <PaseoLogo size={MOBILE_SPLASH_LOGO_SIZE} color={color} />;
+}
 
 function ShimmerPeakGradient() {
   return (
@@ -92,18 +109,18 @@ export function StartupSplashLogo({ color }: StartupSplashLogoProps) {
   const maskElement = useMemo(
     () => (
       <View style={styles.shimmerMask}>
-        <PaseoLogo size={MOBILE_SPLASH_LOGO_SIZE} color="#000000" />
+        <SplashMark color="#000000" />
       </View>
     ),
     [],
   );
 
   return (
-    <View testID="startup-splash-logo" style={styles.logo}>
+    <View testID="startup-splash-logo" style={isForkBuild ? undefined : styles.logo}>
       <MaskedView style={styles.nativeShimmerTrack} maskElement={maskElement}>
         <View style={styles.nativeShimmerTrack}>
           <View style={styles.nativeShimmerBase}>
-            <PaseoLogo size={MOBILE_SPLASH_LOGO_SIZE} color={color} />
+            <SplashMark color={color} />
           </View>
           <Animated.View style={peakCombinedStyle}>
             <ShimmerPeakGradient />
