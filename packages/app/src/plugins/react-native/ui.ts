@@ -15,6 +15,7 @@ export { ComposerPill } from "@/plugins/composer-pill-items/kit";
 export { WorkspaceRowBadge } from "@/plugins/workspace-row-badge-items/kit";
 
 export { DocumentFrame } from "@/file-panels/document-frame";
+export { ScriptFrame } from "./script-frame";
 
 export { HtmlFrame } from "@/html-frame";
 
