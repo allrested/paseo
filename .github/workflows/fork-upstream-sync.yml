@@ -4,7 +4,8 @@
 # this workflow asks getpaseo/paseo for its newest stable release. When that is newer than the
 # release main is on, it replays the fork's commits on the new tag, checks the result, moves
 # main to it and pushes the tag fork-android-<version>-1, which builds and publishes the APK
-# (fork-android-apk.yml). Start it by hand with a tag to move to that release instead.
+# and then the version's release, tag v<version> with its changelog entry (fork-android-apk.yml).
+# Start it by hand with a tag to move to that release instead.
 #
 # When main is on the newest release already but that release has no fork-android tag, it
 # pushes the tag on main as it is: a sync done by hand, or a tag pushed while GitHub had the
@@ -121,7 +122,7 @@ jobs:
           cache: npm
 
       - name: Test the fork's workflows and scripts
-        run: node --test scripts/fork-android-apk.test.mjs scripts/fork-upstream-sync.test.mjs
+        run: node --test scripts/fork-android-apk.test.mjs scripts/fork-upstream-sync.test.mjs scripts/fork-version-release.test.mjs
 
       - name: Install dependencies
         run: node scripts/npm-retry.mjs ci
@@ -178,7 +179,8 @@ jobs:
           git push --force origin "$MAIN:refs/heads/snapshot/pre-sync-main"
           git push --force-with-lease="main:$MAIN" origin "$VERIFIED:refs/heads/main"
 
-      # Pushing the tag starts fork-android-apk.yml, which publishes the APK as a prerelease.
+      # Pushing the tag starts fork-android-apk.yml, which publishes the APK as a prerelease and
+      # then the version's release.
       - name: Tag the release's APK build
         run: |
           if [ -n "$(git ls-remote --tags origin "refs/tags/$APK_TAG")" ]; then
