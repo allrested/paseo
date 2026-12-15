@@ -368,3 +368,42 @@ test("attaches the APK to a prerelease named after the tag, made only when it is
 
   assert.deepEqual(calls(0).slice(1), [upload], "an existing release only gets the APK again");
 });
+
+test("then publishes the version's release, without the signing key or an install", () => {
+  const source = readWorkflow();
+  const at = source.indexOf("\n  release:\n");
+  assert.notEqual(at, -1, "the workflow has a release job");
+  const job = source
+    .slice(at)
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+
+  assert.match(job, /^ {4}needs: apk$/m);
+  assert.match(
+    job,
+    /^ {4}if: \$\{\{ !cancelled\(\) && \(needs\.apk\.result == 'success' \|\| \(needs\.apk\.result == 'skipped' && inputs\.release_only\)\) \}\}$/m,
+    "after a build that passed, or alone when asked to skip the build",
+  );
+  assert.match(source, /^ {2}apk:\n {4}if: \$\{\{ !inputs\.release_only \}\}$/m);
+  assert.match(
+    source,
+    /^ {6}release_only:\n(?: {8}.*\n)*? {8}type: boolean\n {8}default: false$/m,
+    "a build is skipped only when asked",
+  );
+
+  assert.deepEqual(
+    [...job.matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]),
+    ["GITHUB_TOKEN"],
+    "the workflow's token makes the tag, so no v* tag workflow starts",
+  );
+  assert.match(
+    job,
+    /uses: actions\/checkout@[0-9a-f]{40} # v4\n {8}with:\n {10}persist-credentials: false/,
+  );
+  assert.deepEqual(
+    [...job.matchAll(/^ {8}run: (.*)$/gm)].map((match) => match[1]),
+    ['node scripts/fork-version-release.mjs --tag "$TAG"'],
+  );
+  assert.doesNotMatch(job, /npm|npx|ssh-key/);
+});
