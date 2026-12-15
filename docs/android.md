@@ -244,8 +244,9 @@ arm64, signed by `CN=Paseo Fork`, aligned for 16 KB pages and carrying ScriptFra
 the tag's prerelease if it is missing and attaches `paseo-fork-arm64.apk`.
 
 Any run that reaches the upload step publishes the APK: a tag push, a re-run or a dispatch. A
-re-run or a dispatch replaces the APK already attached. Start one only after the owner agrees to
-that upload.
+re-run or a dispatch replaces the APK already attached. The first tag of each upstream release is
+pushed by the sync workflow ([Following upstream](#following-upstream)), which the owner asked for.
+Start any other run only after the owner agrees to that upload.
 
 The workflow reads the key from two repository secrets. Set them once from the files; neither
 command prints a value:
@@ -275,6 +276,72 @@ is on the fork's `main` you can also start a build by hand, with the same tag fo
 gh workflow run fork-android-apk.yml --repo allrested/paseo \
   --ref fork-android-0.16.0-1 -f tag=fork-android-0.16.0-1
 ```
+
+### Following upstream
+
+The fork's `main` is one upstream release tag with the fork's commits on top (ScriptFrame, this
+app's build and the sync itself). `.github/workflows/fork-upstream-sync.yml` looks for a newer
+stable release of getpaseo/paseo four times a day. When there is one, it replays the fork's commits
+on the new tag, runs the fork's checks on the result (its script tests, the server build, the
+plugin and app typechecks and the fork's app tests), moves `main` to it and pushes
+`fork-android-<version>-1`, which builds and publishes that release's APK. The `main` it replaced
+stays in the branch `snapshot/pre-sync-main` until the next sync, and in the `fork-android` tag
+of the release it was on.
+
+When `main` is on the newest release already but that release has no `fork-android` tag (a sync
+done by hand, or a tag pushed while the fork's workflows were paused), the workflow pushes the tag on
+`main` as it is, so the release still gets its APK.
+
+GitHub pauses workflows on forks from time to time: the repository's Actions page then says
+"Workflows are not currently being run on this fork due to the scale of GitHub Actions usage", and
+neither this workflow nor the APK build runs until a maintainer re-enables them on that page.
+allrested/paseo-deploy checks for this: its scheduled run fails when this fork stays behind
+upstream. After re-enabling, start the workflow once by hand; it catches up to the newest release.
+
+To move to a release of your choice, older ones included, start the workflow with its tag:
+
+```bash
+gh workflow run fork-upstream-sync.yml --repo allrested/paseo -f tag=v0.21.4
+```
+
+The pushes use a deploy key with write access, held in the repository secret
+`FORK_SYNC_DEPLOY_KEY`; the workflow's own token may not push upstream's changes to workflow
+files, and a tag pushed with it would not start the APK build. To replace the key, make a new one,
+add its public half under **Settings → Deploy keys** with write access, set the secret to the
+private half and delete the old deploy key:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "fork-upstream-sync" -f fork-sync-key
+gh repo deploy-key add fork-sync-key.pub --repo allrested/paseo --allow-write --title "fork-upstream-sync"
+gh secret set FORK_SYNC_DEPLOY_KEY --repo allrested/paseo < fork-sync-key
+rm fork-sync-key fork-sync-key.pub
+```
+
+When a fork commit conflicts with the new release, the run fails, names the files and changes
+nothing; so does every later run until the conflict is resolved. Resolve it by hand and let the
+workflow check the result before `main` moves. A push to a branch named `sync/<anything>` runs
+the checks alone, on the pushed commit:
+
+```bash
+git fetch https://github.com/getpaseo/paseo.git refs/tags/v0.21.4:refs/upstream-release/v0.21.4 \
+  refs/tags/v0.20.1:refs/upstream-release/v0.20.1
+git checkout -B sync/upstream-0.21.4 origin/main
+git rebase --onto refs/upstream-release/v0.21.4 refs/upstream-release/v0.20.1
+git push --force origin sync/upstream-0.21.4
+gh run watch --repo allrested/paseo \
+  "$(gh run list --repo allrested/paseo --workflow fork-upstream-sync.yml --branch sync/upstream-0.21.4 --limit 1 --json databaseId --jq '.[0].databaseId')"
+```
+
+When that run is green, move `main` and push the APK tag:
+
+```bash
+git push --force-with-lease origin sync/upstream-0.21.4:main
+git push origin sync/upstream-0.21.4:refs/tags/fork-android-0.21.4-1
+```
+
+The workflow tells the release `main` is on from the `version` in the root `package.json`, so a
+fork commit must not change it. Test the workflow and its script with
+`node --test scripts/fork-upstream-sync.test.mjs`.
 
 ### A local build
 
