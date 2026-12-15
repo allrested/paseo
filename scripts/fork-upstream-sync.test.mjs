@@ -303,7 +303,7 @@ test("the checks run on the replayed commits without the key that can push", () 
   assert.doesNotMatch(verify, /secrets\./);
   assert.match(verify, /persist-credentials: false/);
   for (const command of [
-    "node --test scripts/fork-android-apk.test.mjs scripts/fork-upstream-sync.test.mjs",
+    "node --test scripts/fork-android-apk.test.mjs scripts/fork-upstream-sync.test.mjs scripts/fork-version-release.test.mjs",
     "node scripts/npm-retry.mjs ci",
     "npm run build:server",
     "npm run typecheck --workspace=@getpaseo/plugin --workspace=@getpaseo/app",
