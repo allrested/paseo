@@ -1,0 +1,211 @@
+# Keeps the allrested fork on the newest upstream release.
+#
+# The fork's main is one upstream release tag with the fork's commits on top. Four times a day
+# this workflow asks getpaseo/paseo for its newest stable release. When that is newer than the
+# release main is on, it replays the fork's commits on the new tag, checks the result, moves
+# main to it and pushes the tag fork-android-<version>-1, which builds and publishes the APK
+# (fork-android-apk.yml). Start it by hand with a tag to move to that release instead.
+#
+# When main is on the newest release already but that release has no fork-android tag, it
+# pushes the tag on main as it is: a sync done by hand, or a tag pushed while GitHub had the
+# fork's workflows paused, would otherwise leave the release without an APK.
+#
+# GitHub pauses workflows on forks from time to time ("Workflows are not currently being run on
+# this fork due to the scale of GitHub Actions usage"). Nothing here runs until a maintainer
+# re-enables them on the repository's Actions page. allrested/paseo-deploy watches for that: its
+# scheduled run fails when this fork stays behind upstream.
+#
+# Three jobs do a sync, so that the key that can push never meets third-party code:
+#   plan     reads main and upstream's releases. No secrets.
+#   verify   replays the commits and runs the fork's checks on them. It installs npm
+#            dependencies, so it has no secrets and a read-only token.
+#   publish  replays again, which gives the same commit ID, and pushes only if it got the
+#            commit verify checked and main has not moved since plan. It holds the deploy key
+#            and runs git and this repository's own script, nothing else.
+#
+# The pushes use a deploy key (secret FORK_SYNC_DEPLOY_KEY) and not the workflow's token: an
+# upstream release changes files under .github/workflows, which that token may not push, and a
+# push made with it would not start the APK workflow.
+#
+# A conflict fails the run and changes nothing. Then rebase by hand and push the result to a
+# branch named sync/<anything>: that runs verify alone, on the pushed commit. When it is green,
+# move main to it yourself. docs/android.md, "Following upstream", has the commands.
+# Test this workflow locally with node --test scripts/fork-upstream-sync.test.mjs.
+name: Fork Upstream Sync
+
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Upstream release tag to move to (e.g. v0.21.4). Empty means the newest stable release."
+        required: false
+        type: string
+        default: ""
+  push:
+    branches:
+      - "sync/**"
+
+concurrency:
+  group: fork-upstream-sync-${{ github.event_name == 'push' && github.ref_name || 'main' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+      base: ${{ steps.plan.outputs.base }}
+      target: ${{ steps.plan.outputs.target }}
+      version: ${{ steps.plan.outputs.version }}
+      main: ${{ steps.plan.outputs.main }}
+      apk_tag: ${{ steps.plan.outputs.apk_tag }}
+      apk_tag_missing: ${{ steps.plan.outputs.apk_tag_missing }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare main with upstream's releases
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.tag }}
+        run: |
+          if [ -n "$WANTED" ]; then
+            node scripts/fork-upstream-sync.mjs plan --tag "$WANTED"
+          else
+            node scripts/fork-upstream-sync.mjs plan
+          fi
+
+  verify:
+    needs: plan
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.plan.outputs.needed == 'true') }}
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.replay.outputs.sha }}
+    steps:
+      # A pushed sync branch is checked as it is. Otherwise this is main, replayed below.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || needs.plan.outputs.main }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Replay the fork's commits on the release
+        id: replay
+        if: github.event_name != 'push'
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          TARGET: ${{ needs.plan.outputs.target }}
+        run: node scripts/fork-upstream-sync.mjs rebase --base "$BASE" --target "$TARGET"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .tool-versions
+          cache: npm
+
+      - name: Test the fork's workflows and scripts
+        run: node --test scripts/fork-android-apk.test.mjs scripts/fork-upstream-sync.test.mjs
+
+      - name: Install dependencies
+        run: node scripts/npm-retry.mjs ci
+
+      - name: Build the server stack
+        run: npm run build:server
+
+      - name: Typecheck the packages the fork changes
+        run: npm run typecheck --workspace=@getpaseo/plugin --workspace=@getpaseo/app
+
+      # The tests the fork's commits add or change. Add a new one here with its commit.
+      - name: Run the fork's app tests
+        working-directory: packages/app
+        run: |
+          npx vitest run --project unit \
+            app.config.test.ts \
+            src/plugins/evaluate.test.ts \
+            src/plugins/react-native/script-frame-page.test.ts \
+            src/plugins/react-native/script-frame.native.test.tsx
+
+  publish:
+    needs: [plan, verify]
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      TARGET: ${{ needs.plan.outputs.target }}
+      MAIN: ${{ needs.plan.outputs.main }}
+      VERIFIED: ${{ needs.verify.outputs.sha }}
+      APK_TAG: ${{ needs.plan.outputs.apk_tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          ssh-key: ${{ secrets.FORK_SYNC_DEPLOY_KEY }}
+
+      - name: Replay again and refuse anything but the checked commit
+        run: |
+          if ! [[ "$(git rev-parse HEAD)" == "$MAIN" ]]; then
+            echo "::error::main moved while the checks ran. The next run starts from the new main."
+            exit 1
+          fi
+          node scripts/fork-upstream-sync.mjs rebase --base "$BASE" --target "$TARGET"
+          if ! [[ "$(git rev-parse HEAD)" == "$VERIFIED" ]]; then
+            echo "::error::The replay gave $(git rev-parse HEAD), but the checks ran on $VERIFIED."
+            exit 1
+          fi
+
+      # The old main stays reachable in one rolling branch, and in the fork-android tag of the
+      # release it was on. main moves only if it is still the commit the plan read.
+      - name: Move main to the release
+        run: |
+          git push --force origin "$MAIN:refs/heads/snapshot/pre-sync-main"
+          git push --force-with-lease="main:$MAIN" origin "$VERIFIED:refs/heads/main"
+
+      # Pushing the tag starts fork-android-apk.yml, which publishes the APK as a prerelease.
+      - name: Tag the release's APK build
+        run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$APK_TAG")" ]; then
+            echo "::notice::$APK_TAG exists already. Push the next build's tag by hand if this release needs a new APK."
+            exit 0
+          fi
+          git push origin "$VERIFIED:refs/tags/$APK_TAG"
+
+  # No sync is due, but the release main is on has no APK tag. main is tagged as it is; it was
+  # checked when it was put there.
+  tag:
+    needs: plan
+    if: needs.plan.outputs.needed == 'false' && needs.plan.outputs.apk_tag_missing == 'true'
+    runs-on: ubuntu-latest
+    env:
+      MAIN: ${{ needs.plan.outputs.main }}
+      APK_TAG: ${{ needs.plan.outputs.apk_tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          ssh-key: ${{ secrets.FORK_SYNC_DEPLOY_KEY }}
+
+      - name: Tag main for the release's APK build
+        run: |
+          if ! [[ "$(git rev-parse HEAD)" == "$MAIN" ]]; then
+            echo "::error::main moved since the plan. The next run starts from the new main."
+            exit 1
+          fi
+          git push origin "$MAIN:refs/tags/$APK_TAG"
