@@ -243,6 +243,17 @@ be on the fork's `main`. The run fails, and uploads nothing, unless the APK is `
 arm64, signed by `CN=Paseo Fork`, aligned for 16 KB pages and carrying ScriptFrame. Then it creates
 the tag's prerelease if it is missing and attaches `paseo-fork-arm64.apk`.
 
+After that the run gives the version its own release, which is what the repository page shows as
+the latest one. `scripts/fork-version-release.mjs` makes tag `v<version>` on the commit the APK was
+built from and release `Paseo v<version>`, with the version's `CHANGELOG.md` entry as its notes
+and the same APK attached. A later build of the same version (`fork-android-<version>-2`) leaves
+that tag where it is and replaces the notes and the APK. A build of an older version does not
+take the latest mark, and a beta build gets no version release.
+
+The workflow's own token makes the `v<version>` tag, and a tag made with that token starts no
+workflow. Do not push a `v*` tag to the fork by hand: that starts upstream's Docker and npm
+release workflows there.
+
 Any run that reaches the upload step publishes the APK: a tag push, a re-run or a dispatch. A
 re-run or a dispatch replaces the APK already attached. The first tag of each upstream release is
 pushed by the sync workflow ([Following upstream](#following-upstream)), which the owner asked for.
@@ -275,6 +286,15 @@ is on the fork's `main` you can also start a build by hand, with the same tag fo
 ```bash
 gh workflow run fork-android-apk.yml --repo allrested/paseo \
   --ref fork-android-0.16.0-1 -f tag=fork-android-0.16.0-1
+```
+
+To publish a version's release again without building, for a changed changelog entry or a tag
+from before this step existed, dispatch from `main` with `release_only`. It reads the changelog
+from the tag and takes the APK from the tag's prerelease:
+
+```bash
+gh workflow run fork-android-apk.yml --repo allrested/paseo \
+  --ref main -f tag=fork-android-0.21.4-1 -f release_only=true
 ```
 
 ### Following upstream
