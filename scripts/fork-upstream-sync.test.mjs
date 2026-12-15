@@ -151,6 +151,8 @@ test("the plan names the release main is on, the one to move to and the commits 
     commits: 2,
     apk_tag: "fork-android-0.21.4-1",
     apk_tag_missing: true,
+    // The scene's fork was cloned from its upstream, so upstream's tag is on its origin.
+    version_tag_missing: false,
   });
 });
 
@@ -165,6 +167,23 @@ test("the plan sees whether the release main is on has its APK tag", async (t) =
   git(fork, ["push", "--quiet", "origin", "HEAD:refs/tags/fork-android-0.20.1-1"]);
   const after = await plan({ cwd: fork, upstreamUrl: upstream, newest: "0.20.1" });
   assert.equal(after.apk_tag_missing, false);
+});
+
+test("the plan sees whether the fork has its own tag of the version", async (t) => {
+  const { upstream, fork } = scene(t);
+  // A fork remote of its own: upstream's tags are not on it.
+  const origin = path.join(path.dirname(fork), "origin.git");
+  git(path.dirname(fork), ["init", "--quiet", "--bare", origin]);
+  git(fork, ["remote", "set-url", "origin", origin]);
+  const planned = () => plan({ cwd: fork, upstreamUrl: upstream, newest: "0.20.1" });
+  const before = await planned();
+  assert.deepEqual(
+    [before.needed, before.target, before.version_tag_missing],
+    [false, "v0.20.1", true],
+    "upstream's tag in refs/upstream-release/ does not count",
+  );
+  git(fork, ["push", "--quiet", "origin", "HEAD:refs/tags/v0.20.1"]);
+  assert.equal((await planned()).version_tag_missing, false);
 });
 
 test("the plan needs nothing while main is on the newest release", async (t) => {
@@ -329,10 +348,14 @@ test("publishing installs nothing and pushes only the commit that was checked", 
     publish,
     /git push --force-with-lease="main:\$MAIN" origin "\$VERIFIED:refs\/heads\/main"/,
   );
-  // The old main is kept before main moves, and the APK tag goes out last.
-  const order = ["refs/heads/snapshot/pre-sync-main", 'refs/heads/main"', "refs/tags/$APK_TAG"].map(
-    (needle) => publish.indexOf(needle),
-  );
+  // The old main is kept before main moves, then the version is tagged, and the APK tag, which
+  // starts the build that releases on the version's tag, goes out last.
+  const order = [
+    "refs/heads/snapshot/pre-sync-main",
+    'refs/heads/main"',
+    '-f "ref=refs/tags/$TARGET" -f "sha=$VERIFIED"',
+    "refs/tags/$APK_TAG",
+  ].map((needle) => publish.indexOf(needle));
   assert.ok(
     order.every((at) => at !== -1),
     "a push is missing",
@@ -343,26 +366,52 @@ test("publishing installs nothing and pushes only the commit that was checked", 
   );
 });
 
-test("a release main is on already gets its missing APK tag, on main as it is", () => {
+test("a release main is on already gets its missing tags, on main as it is", () => {
   const tag = withoutComments(jobs(workflow).get("tag"));
   assert.match(
     tag,
-    /^ {4}if: needs\.plan\.outputs\.needed == 'false' && needs\.plan\.outputs\.apk_tag_missing == 'true'$/m,
+    /^ {4}if: needs\.plan\.outputs\.needed == 'false' && \(needs\.plan\.outputs\.apk_tag_missing == 'true' \|\| needs\.plan\.outputs\.version_tag_missing == 'true'\)$/m,
   );
+  // Each tag is made only when it is the missing one, after main is seen not to have moved.
+  const steps = [...tag.matchAll(/^ {6}- name: (.*)\n(?: {8}if: (.*)\n)?/gm)].map((match) => [
+    match[1],
+    match[2],
+  ]);
+  assert.deepEqual(steps, [
+    ["Refuse a main that moved since the plan", undefined],
+    ["Tag the version on main", "needs.plan.outputs.version_tag_missing == 'true'"],
+    ["Tag main for the release's APK build", "needs.plan.outputs.apk_tag_missing == 'true'"],
+  ]);
   assert.doesNotMatch(tag, /npm |npx |setup-node/);
   assert.match(tag, /ssh-key: \$\{\{ secrets\.FORK_SYNC_DEPLOY_KEY \}\}/);
   assert.match(tag, /\[\[ "\$\(git rev-parse HEAD\)" == "\$MAIN" \]\]/);
-  // The tag is the only thing it pushes.
+  // The APK tag is the only thing it pushes.
   assert.deepEqual(
     tag
       .split("\n")
       .filter((line) => /git push/.test(line))
-      .map((line) => line.trim()),
+      .map((line) => line.trim().replace(/^run: /, "")),
     ['git push origin "$MAIN:refs/tags/$APK_TAG"'],
   );
+  assert.match(tag, /-f "ref=refs\/tags\/\$TARGET" -f "sha=\$MAIN"/);
 });
 
-test("only the jobs that push hold the deploy key, and no job has a write token", () => {
+test("the version's tag is made with the workflow's token, never pushed with the key", () => {
+  // A v* tag pushed with the key would start upstream's Docker, npm and release notes
+  // workflows on the fork. A tag made with the workflow's token starts none.
+  for (const name of ["publish", "tag"]) {
+    const job = withoutComments(jobs(workflow).get(name));
+    assert.doesNotMatch(job, /git push[^\n]*refs\/tags\/(\$TARGET|v)/, `${name} pushes a v* tag`);
+    const step = job.slice(job.indexOf("- name: Tag the version"));
+    assert.match(
+      step,
+      /^ {8}env:\n {10}GH_TOKEN: \$\{\{ github\.token \}\}\n {8}run: \|\n(?: {10}.*\n)*? {10}gh api --silent -X POST "repos\/\$GITHUB_REPOSITORY\/git\/refs" \\$/m,
+      `${name} makes the tag through the API`,
+    );
+  }
+});
+
+test("only the jobs that push hold the deploy key or a write token", () => {
   for (const [name, job] of jobs(workflow)) {
     assert.equal(
       /secrets\./.test(withoutComments(job)),
@@ -372,7 +421,11 @@ test("only the jobs that push hold the deploy key, and no job has a write token"
   }
   assert.match(workflow, /\npermissions:\n {2}contents: read\n/);
   for (const [name, job] of jobs(workflow)) {
-    assert.doesNotMatch(job, /contents: write/, `${name} asks for a write token`);
+    assert.equal(
+      /contents: write/.test(job),
+      name === "publish" || name === "tag",
+      `${name} and a write token`,
+    );
   }
 });
 

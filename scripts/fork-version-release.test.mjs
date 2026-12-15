@@ -7,7 +7,7 @@ import { isLatest, publish, releaseNotes, versionOf } from "./fork-version-relea
 
 const repo = "allrested/paseo";
 const tag = "fork-android-0.21.4-1";
-const sha = "637b085c367d5ad20f651999c7aadfb6e68af871";
+const sha = "f9b189f30d0c2a5a3f7e3d9a2f0a5c1e8b7d6c54";
 const changelog = [
   "# Changelog",
   "",
@@ -50,7 +50,10 @@ function fakeGh(state = {}) {
         return JSON.stringify({ version: state.packageVersion ?? "0.21.4" });
       }
       if (target === `repos/${repo}/contents/CHANGELOG.md?ref=${tag}`) return changelog;
-      if (target === `repos/${repo}/commits/${tag}`) return `${sha}\n`;
+      if (target === `repos/${repo}/git/ref/tags/v0.21.4`) {
+        if (state.untagged) throw missing("gh: Not Found (HTTP 404)");
+        return `${sha}\n`;
+      }
       if (target === `repos/${repo}/releases/latest`) {
         if (state.latest === undefined) throw missing("gh: Not Found (HTTP 404)");
         if (state.latest instanceof Error) throw state.latest;
@@ -134,24 +137,19 @@ test("a version is latest unless a newer version's release already is", () => {
   assert.equal(isLatest("0.21.4", "fork-android-0.21.4-1"), true);
 });
 
-test("a new version gets its tag on the build's commit, the notes and the APK in one create", () => {
+test("a new version is released on its tag, with the notes and the APK in one create", () => {
   const { result, writes, calls, lines } = run({ latest: "v0.16.1" });
-  assert.deepEqual(result, { name: "v0.21.4", sha, created: true });
+  assert.deepEqual(result, { name: "v0.21.4", created: true });
   assert.equal(writes.length, 1);
   const [{ args, files }] = writes;
   assert.deepEqual(args.slice(0, 3), ["release", "create", "v0.21.4"]);
   assert.equal(path.basename(args[3]), "paseo-fork-arm64.apk");
-  assert.deepEqual(args.slice(4, 10), [
-    "--repo",
-    repo,
-    "--target",
-    sha,
-    "--title",
-    "Paseo v0.21.4",
-  ]);
-  assert.equal(args[10], "--notes-file");
-  assert.equal(args[12], "--latest=true");
-  assert.equal(args.length, 13);
+  // --verify-tag: the release goes on the tag the sync made and never makes one itself.
+  assert.deepEqual(args.slice(4, 9), ["--repo", repo, "--verify-tag", "--title", "Paseo v0.21.4"]);
+  assert.equal(args[9], "--notes-file");
+  assert.equal(args[11], "--latest=true");
+  assert.equal(args.length, 12);
+  assert.ok(!args.includes("--target"));
   assert.equal(files["notes.md"], releaseNotes(changelog, "0.21.4"));
   assert.ok(!args.includes("--draft") && !args.includes("--prerelease"));
 
@@ -167,7 +165,19 @@ test("a new version gets its tag on the build's commit, the notes and the APK in
   ]);
   assert.equal(path.dirname(args[3]), download[download.indexOf("--dir") + 1]);
   assert.ok(!existsSync(path.dirname(args[3])), "the scratch directory is removed");
-  assert.match(lines.at(-1), /^Published v0\.21\.4 from fork-android-0\.21\.4-1 /);
+  assert.match(lines.at(-1), /^Published v0\.21\.4 with the APK of fork-android-0\.21\.4-1 /);
+});
+
+test("a version the fork has not tagged publishes nothing and says how to get the tag", () => {
+  const { gh, calls } = fakeGh({ untagged: true });
+  assert.throws(
+    () => publish({ tag, repo, gh, log: () => {} }),
+    /no tag v0\.21\.4\. The Fork Upstream Sync workflow makes it.*release_only.*Do not push v0\.21\.4 by hand/,
+  );
+  assert.deepEqual(
+    calls.filter(({ args }) => args[0] === "release"),
+    [],
+  );
 });
 
 test("a release that exists keeps its tag and gets the APK and the notes again", () => {
