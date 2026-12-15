@@ -1,6 +1,6 @@
 # The fork's Android app: build the arm64 APK of the `fork` variant, sign it with the fork's key,
 # check it, and attach it to a prerelease named after the tag. Then give the version its own
-# release: tag v<version>, release "Paseo v<version>" with the changelog entry and the APK.
+# release: "Paseo v<version>" on the tag v<version>, with the changelog entry and the APK.
 #
 # A pushed fork-android-<version>-<n> tag runs the workflow file of the tagged commit, so a tag
 # push works without this file on the fork's main. workflow_dispatch, which builds an existing tag
@@ -156,12 +156,11 @@ jobs:
           fi
           gh release upload "$TAG" artifacts/paseo-fork-arm64.apk --repo "$GITHUB_REPOSITORY" --clobber
 
-  # The version's own release, beside the build's prerelease: tag v<version> on the commit the
-  # APK was built from, and release "Paseo v<version>" with the version's CHANGELOG.md entry as
-  # its notes and the APK attached. It is the latest release unless a newer version's is. A beta
-  # build gets none. The workflow's token makes the tag, and a tag made with that token starts
-  # no workflow, so upstream's own v* tag workflows (Docker, npm) stay quiet on the fork.
-  # This job installs nothing and runs only this repository's script.
+  # The version's own release, beside the build's prerelease: "Paseo v<version>" on the tag
+  # v<version>, with the version's CHANGELOG.md entry as its notes and the APK attached. It is
+  # the latest release unless a newer version's is. A beta build gets none. The tag is there
+  # already: fork-upstream-sync.yml makes it when it puts main on the version, and this job
+  # fails without it. This job installs nothing and runs only this repository's script.
   release:
     needs: apk
     if: ${{ !cancelled() && (needs.apk.result == 'success' || (needs.apk.result == 'skipped' && inputs.release_only)) }}

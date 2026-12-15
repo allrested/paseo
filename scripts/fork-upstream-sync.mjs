@@ -167,6 +167,11 @@ export async function plan({ cwd, upstreamUrl, wanted, newest, token, fetchImpl 
     // A release main is on already can still lack its APK: main was moved by hand, or the
     // fork's workflows were paused when the tag was pushed. The workflow then tags main.
     apk_tag_missing: git(cwd, ["ls-remote", "--tags", "origin", `refs/tags/${tag}`]).stdout === "",
+    // The fork's own v<version> tag, which the version's release is made on. Upstream's tags
+    // are not on the fork (they live in refs/upstream-release/ here), so it is missing until
+    // the workflow makes it.
+    version_tag_missing:
+      git(cwd, ["ls-remote", "--tags", "origin", `refs/tags/${target}`]).stdout === "",
   };
 }
 

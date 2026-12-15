@@ -3,13 +3,14 @@
 # The fork's main is one upstream release tag with the fork's commits on top. Four times a day
 # this workflow asks getpaseo/paseo for its newest stable release. When that is newer than the
 # release main is on, it replays the fork's commits on the new tag, checks the result, moves
-# main to it and pushes the tag fork-android-<version>-1, which builds and publishes the APK
-# and then the version's release, tag v<version> with its changelog entry (fork-android-apk.yml).
-# Start it by hand with a tag to move to that release instead.
+# main to it and tags it twice: v<version>, the fork's tag of that version, and
+# fork-android-<version>-1, which builds and publishes the APK and then the version's release
+# on v<version> (fork-android-apk.yml). Start it by hand with a tag to move to that release
+# instead.
 #
-# When main is on the newest release already but that release has no fork-android tag, it
-# pushes the tag on main as it is: a sync done by hand, or a tag pushed while GitHub had the
-# fork's workflows paused, would otherwise leave the release without an APK.
+# When main is on the newest release already but that release lacks one of the two tags, it
+# puts the missing tag on main as it is: a sync done by hand, or a tag pushed while GitHub had
+# the fork's workflows paused, would otherwise leave the release without an APK.
 #
 # GitHub pauses workflows on forks from time to time ("Workflows are not currently being run on
 # this fork due to the scale of GitHub Actions usage"). Nothing here runs until a maintainer
@@ -27,6 +28,11 @@
 # The pushes use a deploy key (secret FORK_SYNC_DEPLOY_KEY) and not the workflow's token: an
 # upstream release changes files under .github/workflows, which that token may not push, and a
 # push made with it would not start the APK workflow.
+#
+# The v<version> tag is the exception, for the opposite reason: upstream's Docker, npm and
+# release notes workflows start on any pushed v* tag, and a tag made with the workflow's token
+# starts no workflow. That token may tag only a commit whose workflow files are the ones on
+# main. The tagged commit is main itself, so it may.
 #
 # A conflict fails the run and changes nothing. Then rebase by hand and push the result to a
 # branch named sync/<anything>: that runs verify alone, on the pushed commit. When it is green,
@@ -75,6 +81,7 @@ jobs:
       main: ${{ steps.plan.outputs.main }}
       apk_tag: ${{ steps.plan.outputs.apk_tag }}
       apk_tag_missing: ${{ steps.plan.outputs.apk_tag_missing }}
+      version_tag_missing: ${{ steps.plan.outputs.version_tag_missing }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -147,6 +154,9 @@ jobs:
     needs: [plan, verify]
     if: needs.plan.outputs.needed == 'true'
     runs-on: ubuntu-latest
+    # The write token is for the v<version> tag alone. The job holds the deploy key already.
+    permissions:
+      contents: write
     env:
       BASE: ${{ needs.plan.outputs.base }}
       TARGET: ${{ needs.plan.outputs.target }}
@@ -179,6 +189,19 @@ jobs:
           git push --force origin "$MAIN:refs/heads/snapshot/pre-sync-main"
           git push --force-with-lease="main:$MAIN" origin "$VERIFIED:refs/heads/main"
 
+      # The fork's tag of the version, made with the workflow's token so that no v* tag workflow
+      # starts. It comes before the APK tag: the APK workflow makes the version's release on it.
+      - name: Tag the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$TARGET")" ]; then
+            echo "::notice::$TARGET exists already and stays where it is."
+            exit 0
+          fi
+          gh api --silent -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TARGET" -f "sha=$VERIFIED"
+
       # Pushing the tag starts fork-android-apk.yml, which publishes the APK as a prerelease and
       # then the version's release.
       - name: Tag the release's APK build
@@ -189,14 +212,18 @@ jobs:
           fi
           git push origin "$VERIFIED:refs/tags/$APK_TAG"
 
-  # No sync is due, but the release main is on has no APK tag. main is tagged as it is; it was
-  # checked when it was put there.
+  # No sync is due, but the release main is on lacks its version tag or its APK tag. main is
+  # tagged as it is; it was checked when it was put there.
   tag:
     needs: plan
-    if: needs.plan.outputs.needed == 'false' && needs.plan.outputs.apk_tag_missing == 'true'
+    if: needs.plan.outputs.needed == 'false' && (needs.plan.outputs.apk_tag_missing == 'true' || needs.plan.outputs.version_tag_missing == 'true')
     runs-on: ubuntu-latest
+    # The write token is for the v<version> tag alone. The job holds the deploy key already.
+    permissions:
+      contents: write
     env:
       MAIN: ${{ needs.plan.outputs.main }}
+      TARGET: ${{ needs.plan.outputs.target }}
       APK_TAG: ${{ needs.plan.outputs.apk_tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -204,10 +231,22 @@ jobs:
           ref: main
           ssh-key: ${{ secrets.FORK_SYNC_DEPLOY_KEY }}
 
-      - name: Tag main for the release's APK build
+      - name: Refuse a main that moved since the plan
         run: |
           if ! [[ "$(git rev-parse HEAD)" == "$MAIN" ]]; then
             echo "::error::main moved since the plan. The next run starts from the new main."
             exit 1
           fi
-          git push origin "$MAIN:refs/tags/$APK_TAG"
+
+      # Made with the workflow's token, so that no v* tag workflow starts.
+      - name: Tag the version on main
+        if: needs.plan.outputs.version_tag_missing == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --silent -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TARGET" -f "sha=$MAIN"
+
+      - name: Tag main for the release's APK build
+        if: needs.plan.outputs.apk_tag_missing == 'true'
+        run: git push origin "$MAIN:refs/tags/$APK_TAG"
