@@ -198,10 +198,10 @@ test("the replay carries the fork's commits onto the new release, authors and da
   assert.equal(git(fork, ["rev-parse", "HEAD"]), result.sha);
   assert.equal(git(fork, ["rev-parse", "HEAD~2"]), git(upstream, ["rev-parse", "v0.21.4"]));
   assert.equal(
-    git(fork, ["log", "-2", "--format=%s|%an|%aI"]),
+    git(fork, ["log", "-2", "--format=%s|%an|%at"]),
     [
-      "Build the fork APK|Fork Owner|2026-02-02T00:00:00+00:00",
-      "feat: script frame|Fork Owner|2026-02-01T00:00:00+00:00",
+      `Build the fork APK|Fork Owner|${Date.parse("2026-02-02T00:00:00Z") / 1000}`,
+      `feat: script frame|Fork Owner|${Date.parse("2026-02-01T00:00:00Z") / 1000}`,
     ].join("\n"),
   );
   // Upstream's new file and the fork's files are all there, on upstream's version.
