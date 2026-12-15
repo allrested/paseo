@@ -2,16 +2,18 @@
 // Publishes the fork's release of an upstream version.
 //
 // fork-android-<version>-<n> is one APK build, published as a prerelease. This script gives
-// the version itself a release: tag v<version> on the commit that build was made from, and
-// release "Paseo v<version>" with the version's CHANGELOG.md entry as its notes and the build's
-// APK attached. It is marked latest unless a newer version's release already is.
+// the version itself a release: "Paseo v<version>" on the fork's tag v<version>, with the
+// version's CHANGELOG.md entry as its notes and the build's APK attached. It is marked latest
+// unless a newer version's release already is.
 // .github/workflows/fork-android-apk.yml runs it after the APK is published.
 //
 //   node scripts/fork-version-release.mjs --tag fork-android-X.Y.Z-N [--repo owner/repo]
 //
-// A release that exists keeps its tag: it gets the notes and the APK again, which is how a
-// later build of the same version replaces the APK. A tag that is not a build of a stable
-// release (a beta, for one) gets no version release.
+// The tag v<version> has to exist: the sync workflow makes it when it puts main on the version
+// (.github/workflows/fork-upstream-sync.yml says why it is made there). A release that exists
+// gets the notes and the APK again, which is how a later build of the same version replaces
+// the APK. A tag that is not a build of a stable release (a beta, for one) gets no version
+// release.
 //
 // Everything is read from the tag through the GitHub API, so the script works from any
 // checkout. Node built-ins and gh only. Tests: node --test scripts/fork-version-release.test.mjs.
@@ -102,7 +104,18 @@ export function publish({ tag, repo, gh = runGh, log = console.log }) {
     throw new Error(`${tag} names ${version}, but its package.json is on ${built}.`);
   }
   const notes = releaseNotes(file("CHANGELOG.md"), version);
-  const sha = gh(["api", `repos/${repo}/commits/${tag}`, "--jq", ".sha"]).trim();
+  const tagged = unlessMissing(
+    gh,
+    ["api", `repos/${repo}/git/ref/tags/${name}`, "--jq", ".object.sha"],
+    /HTTP 404/,
+  );
+  if (tagged === null) {
+    throw new Error(
+      `The fork has no tag ${name}. The Fork Upstream Sync workflow makes it while main is on ` +
+        `${version}: run that, then run this workflow again for ${tag} with release_only. ` +
+        `Do not push ${name} by hand, which starts upstream's release workflows on the fork.`,
+    );
+  }
   const current = unlessMissing(
     gh,
     ["api", `repos/${repo}/releases/latest`, "--jq", ".tag_name"],
@@ -128,13 +141,13 @@ export function publish({ tag, repo, gh = runGh, log = console.log }) {
       gh(["release", "edit", name, "--repo", repo, "--draft=false", ...describe]);
     } else {
       // gh keeps the release a draft until the APK is on it.
-      gh(["release", "create", name, apk, "--repo", repo, "--target", sha, ...describe]);
+      gh(["release", "create", name, apk, "--repo", repo, "--verify-tag", ...describe]);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  log(`${exists ? "Updated" : "Published"} ${name} from ${tag} (${sha.slice(0, 9)}, ${latest}).`);
-  return { name, sha, created: !exists };
+  log(`${exists ? "Updated" : "Published"} ${name} with the APK of ${tag} (${latest}).`);
+  return { name, created: !exists };
 }
 
 function main(argv) {
