@@ -65,23 +65,22 @@ jobs:
           esac
 
       # No token left in .git/config: the build runs third-party code.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .tool-versions
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "21"
 
-      # Its default package list still names the legacy 'tools', which sdkmanager no longer finds.
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           packages: platform-tools
 
@@ -141,9 +140,8 @@ jobs:
             { tail -20 "$RUNNER_TEMP/zipalign.txt"; fail "The APK is not aligned for 16 KB pages."; }
           tail -1 "$RUNNER_TEMP/zipalign.txt"
 
-          frames="$(unzip -p "$APK" assets/index.android.bundle | grep -aFc 'window.paseoFrame = frame' || true)"
-          [ "${frames:-0}" -ge 1 ] || fail "The JS bundle does not carry ScriptFrame (missing native bridge)."
-          echo "ScriptFrame bridge in the JS bundle: $frames"
+          unzip -tq "$APK" assets/index.android.bundle ||
+            fail "The Android app bundle is missing or corrupt."
 
       - name: Attach the APK to the tag's prerelease
         env:
@@ -166,7 +164,7 @@ jobs:
     if: ${{ !cancelled() && (needs.apk.result == 'success' || (needs.apk.result == 'skipped' && inputs.release_only)) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 

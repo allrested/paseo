@@ -207,7 +207,8 @@ export function rebase({ cwd, upstreamUrl, base, target }) {
         `The fork's commits do not replay on ${target}.`,
         stopped ? `Stopped at: ${stopped}` : replay.stderr,
         ...(files.length ? ["Conflicts in:", ...files] : []),
-        `Rebase by hand (git rebase --onto ${target} ${base}), push the result to a sync/ branch to have it checked, then move main to it.`,
+        "Fetch the upstream tags as shown in docs/android.md under Following upstream.",
+        `Run git rebase --onto ${upstreamRef(target)} ${upstreamRef(base)} and push the result to a sync/ branch for checks before moving main.`,
       ].join("\n"),
     );
   }

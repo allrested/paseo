@@ -83,7 +83,7 @@ jobs:
       apk_tag_missing: ${{ steps.plan.outputs.apk_tag_missing }}
       version_tag_missing: ${{ steps.plan.outputs.version_tag_missing }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
@@ -109,7 +109,7 @@ jobs:
       sha: ${{ steps.replay.outputs.sha }}
     steps:
       # A pushed sync branch is checked as it is. Otherwise this is main, replayed below.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event_name == 'push' && github.sha || needs.plan.outputs.main }}
           fetch-depth: 0
@@ -123,7 +123,7 @@ jobs:
           TARGET: ${{ needs.plan.outputs.target }}
         run: node scripts/fork-upstream-sync.mjs rebase --base "$BASE" --target "$TARGET"
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .tool-versions
           cache: npm
@@ -137,18 +137,19 @@ jobs:
       - name: Build the server stack
         run: npm run build:server
 
-      - name: Typecheck the packages the fork changes
+      - name: Typecheck the plugin SDK and app
         run: npm run typecheck --workspace=@getpaseo/plugin --workspace=@getpaseo/app
 
-      # The tests the fork's commits add or change. Add a new one here with its commit.
       - name: Run the fork's app tests
         working-directory: packages/app
         run: |
           npx vitest run --project unit \
             app.config.test.ts \
+            src/components/icons/paseo-logo.test.ts \
             src/plugins/evaluate.test.ts \
-            src/plugins/react-native/script-frame-page.test.ts \
-            src/plugins/react-native/script-frame.native.test.tsx
+            src/html-frame/bootstrap-native.test.tsx \
+            src/html-frame/messages.test.ts \
+            src/screens/startup-splash-logo/shimmer.test.ts
 
   publish:
     needs: [plan, verify]
@@ -164,7 +165,7 @@ jobs:
       VERIFIED: ${{ needs.verify.outputs.sha }}
       APK_TAG: ${{ needs.plan.outputs.apk_tag }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
@@ -226,7 +227,7 @@ jobs:
       TARGET: ${{ needs.plan.outputs.target }}
       APK_TAG: ${{ needs.plan.outputs.apk_tag }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           ssh-key: ${{ secrets.FORK_SYNC_DEPLOY_KEY }}
