@@ -95,6 +95,7 @@ function resolveVariant(appVariant, isAndroidNightly) {
     };
   }
 
+  const forkLogo = "./assets/images/flavours-launcher.png";
   const variants = {
     production: {
       name: "Paseo",
@@ -120,15 +121,16 @@ function resolveVariant(appVariant, isAndroidNightly) {
         fallbackRelativePath: "./.secrets/GoogleService-Info.debug.plist",
       }),
     },
-    // The fork's own app: it installs beside the store app and pairs on its own. It has no
-    // Firebase file, so push notifications do not work in it.
     fork: {
       name: "AI",
-      androidIcon: "./assets/images/flavours-launcher.png",
-      splashImage: "./assets/images/flavours-launcher.png",
       packageId: "sh.paseo.fork",
-      googleServicesFile: undefined,
-      googleServiceInfoPlist: undefined,
+      forkBuild: true,
+      androidIcons: {
+        icon: forkLogo,
+        // Replace the whole adaptive icon to omit Paseo's monochrome silhouette.
+        adaptiveIcon: { foregroundImage: forkLogo, backgroundColor: "#ffffff" },
+      },
+      splash: { image: forkLogo, dark: { backgroundColor: "#ffffff" } },
     },
   };
 
@@ -181,15 +183,12 @@ module.exports = ({ config } = {}) => {
         : {}),
     },
     android: {
-      ...(variant.androidIcon ? { icon: variant.androidIcon } : {}),
       adaptiveIcon: {
-        backgroundColor: variant.androidIcon ? "#ffffff" : "#000000",
-        foregroundImage: variant.androidIcon ?? "./assets/images/android-icon-foreground.png",
-        // The themed-icon silhouette is Paseo's mark, so the fork's app goes without one.
-        ...(variant.androidIcon
-          ? {}
-          : { monochromeImage: "./assets/images/android-icon-monochrome.png" }),
+        backgroundColor: "#000000",
+        foregroundImage: "./assets/images/android-icon-foreground.png",
+        monochromeImage: "./assets/images/android-icon-monochrome.png",
       },
+      ...variant.androidIcons,
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: "resize",
@@ -223,14 +222,14 @@ module.exports = ({ config } = {}) => {
       [
         "expo-splash-screen",
         {
-          image: variant.splashImage ?? "./assets/images/splash-icon.png",
+          image: "./assets/images/splash-icon.png",
           imageWidth: 200,
           resizeMode: "contain",
           backgroundColor: "#ffffff",
           dark: {
-            // The fork's logo sits on a white tile, so its splash stays white in dark mode.
-            backgroundColor: variant.splashImage ? "#ffffff" : "#000000",
+            backgroundColor: "#000000",
           },
+          ...variant.splash,
         },
       ],
       withAndroidSplashWindowBackground,
@@ -268,7 +267,7 @@ module.exports = ({ config } = {}) => {
     },
     extra: {
       fdroidBuild: isFdroidBuild,
-      forkBuild: appVariant === "fork",
+      forkBuild: variant.forkBuild === true,
       profileBuild: isProfileBuild,
       watchdogBuild: isWatchdogBuild,
       androidReactProfiling: shipsAndroidReactProfiling(process.env),

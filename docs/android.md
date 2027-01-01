@@ -86,7 +86,7 @@ signed with it.
 `fork-android-<version>-<n>`, for example `fork-android-0.16.0-1`. A tag push runs the workflow
 file of the tagged commit, so tag a commit that has it. For a tag push, the file does not have to
 be on the fork's `main`. The run fails, and uploads nothing, unless the APK is `sh.paseo.fork` for
-arm64, signed by `CN=Paseo Fork`, aligned for 16 KB pages and carrying ScriptFrame. Then it creates
+arm64, signed by `CN=Paseo Fork`, aligned for 16 KB pages and carrying a valid app bundle. Then it creates
 the tag's prerelease if it is missing and attaches `paseo-fork-arm64.apk`.
 
 After that the run gives the version its own release, which is what the repository page shows as
@@ -148,8 +148,8 @@ gh workflow run fork-android-apk.yml --repo allrested/paseo \
 
 ### Following upstream
 
-The fork's `main` is one upstream release tag with the fork's commits on top (ScriptFrame, this
-app's build and the sync itself). `.github/workflows/fork-upstream-sync.yml` looks for a newer
+The fork's `main` is one upstream release tag with the fork's commits on top.
+`.github/workflows/fork-upstream-sync.yml` looks for a newer
 stable release of getpaseo/paseo four times a day. When there is one, it replays the fork's commits
 on the new tag, runs the fork's checks on the result (its script tests, the server build, the
 plugin and app typechecks and the fork's app tests), moves `main` to it and tags it twice:

@@ -258,7 +258,11 @@ test("a conflict stops the replay, names the file and leaves the checkout as it 
       assert.match(error.message, /do not replay on v0\.21\.4/);
       assert.match(error.message, /Stopped at: [0-9a-f]+ feat: script frame/);
       assert.match(error.message, /Conflicts in:\n {2}app\.txt/);
-      assert.match(error.message, /git rebase --onto v0\.21\.4 v0\.20\.1/);
+      assert.ok(
+        error.message.includes(
+          "git rebase --onto refs/upstream-release/v0.21.4 refs/upstream-release/v0.20.1",
+        ),
+      );
       return true;
     },
   );
@@ -327,6 +331,10 @@ test("the checks run on the replayed commits without the key that can push", () 
     "npm run build:server",
     "npm run typecheck --workspace=@getpaseo/plugin --workspace=@getpaseo/app",
     "npx vitest run",
+    "src/components/icons/paseo-logo.test.ts",
+    "src/html-frame/bootstrap-native.test.tsx",
+    "src/html-frame/messages.test.ts",
+    "src/screens/startup-splash-logo/shimmer.test.ts",
   ]) {
     assert.ok(verify.includes(command), `verify does not run: ${command}`);
   }

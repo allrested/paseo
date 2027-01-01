@@ -64,7 +64,7 @@ function readSteps(source) {
       );
     return {
       name: head("name"),
-      uses: head("uses"),
+      uses: head("uses")?.replace(/@[0-9a-f]{40} # v\d+$/, ""),
       with: mapping("with"),
       env: mapping("env"),
       run: head("run") === "|" ? `${body("run").join("\n").trimEnd()}\n` : head("run"),
@@ -126,7 +126,7 @@ test("builds the tag it was started for, and refuses a tag that is not the fork'
     source,
     /^ {2}TAG: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.tag \|\| github\.ref_name \}\}$/m,
   );
-  const checkout = steps.find((candidate) => candidate.uses === "actions/checkout@v4");
+  const checkout = steps.find((candidate) => candidate.uses === "actions/checkout");
   assert.deepEqual(checkout?.with, {
     ref: "refs/tags/${{ env.TAG }}",
     "persist-credentials": "false",
@@ -153,10 +153,10 @@ test("builds with npm run build:apk:fork on ubuntu, Java 21 and build tools 35.0
     steps.map((candidate) => candidate.name ?? candidate.uses),
     [
       "Refuse a tag that is not the fork's",
-      "actions/checkout@v4",
-      "actions/setup-node@v4",
-      "actions/setup-java@v4",
-      "android-actions/setup-android@v3",
+      "actions/checkout",
+      "actions/setup-node",
+      "actions/setup-java",
+      "android-actions/setup-android",
       "Install build tools 35.0.0",
       "Install dependencies",
       "Write the fork's signing key",
@@ -168,6 +168,7 @@ test("builds with npm run build:apk:fork on ubuntu, Java 21 and build tools 35.0
   );
   assert.deepEqual(steps[2].with, { "node-version-file": ".tool-versions", cache: "npm" });
   assert.deepEqual(steps[3].with, { distribution: "temurin", "java-version": "21" });
+  assert.deepEqual(steps[4].with, { packages: "platform-tools" });
   assert.equal(step(steps, "Install build tools 35.0.0").run, 'sdkmanager "build-tools;35.0.0"');
   assert.equal(step(steps, "Install dependencies").run, "node scripts/npm-retry.mjs ci");
   assert.equal(step(steps, "Build the fork's APK").run, "npm run build:apk:fork");
@@ -253,7 +254,7 @@ const goodTools = {
     ].join("\n"),
   },
   zipalign: { out: `Verifying alignment of ${apk} (4)...\nVerification succesful\n` },
-  unzip: { out: "window.paseoFrame = frame;\n" },
+  unzip: { out: "No errors detected in compressed data.\n" },
 };
 
 function runVerify(t, script, overrides = {}) {
@@ -281,14 +282,14 @@ function runVerify(t, script, overrides = {}) {
   return { result, args, buildTools, bin: path.join(dir, "bin") };
 }
 
-test("the verify step passes the fork's signed, 16 KB aligned APK that carries ScriptFrame", (t) => {
+test("the verify step passes a signed, 16 KB aligned fork APK with the bundled app", (t) => {
   const verify = step(readSteps(readWorkflow()), "Verify the APK");
   const { result, args, buildTools, bin } = runVerify(t, verify.run);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(args(path.join(buildTools, "apksigner")), `verify --verbose --print-certs ${apk}\n`);
   assert.equal(args(path.join(buildTools, "aapt2")), `dump badging ${apk}\n`);
   assert.equal(args(path.join(buildTools, "zipalign")), `-c -P 16 -v 4 ${apk}\n`);
-  assert.equal(args(path.join(bin, "unzip")), `-p ${apk} assets/index.android.bundle\n`);
+  assert.equal(args(path.join(bin, "unzip")), `-tq ${apk} assets/index.android.bundle\n`);
 });
 
 test("the verify step fails the run on any mismatch", (t) => {
@@ -305,7 +306,8 @@ test("the verify step fails the run on any mismatch", (t) => {
     "the store label": { aapt2: { out: badging.replace("'AI'", "'Paseo'") } },
     "more than arm64": { aapt2: { out: badging.replace("'arm64-v8a'", "'arm64-v8a' 'x86_64'") } },
     "not 16 KB aligned": { zipalign: { out: "Verification FAILED\n", code: 1 } },
-    "no ScriptFrame in the bundle": { unzip: { out: "var other = 1;\n" } },
+    "missing app bundle": { unzip: { out: "filename not matched\n", code: 11 } },
+    "corrupt app bundle": { unzip: { out: "bad CRC\n", code: 2 } },
   };
   for (const [name, overrides] of Object.entries(cases)) {
     const { result } = runVerify(t, verify.run, overrides);
@@ -399,7 +401,7 @@ test("then publishes the version's release, without the signing key or an instal
   );
   assert.match(
     job,
-    /uses: actions\/checkout@[0-9a-f]{40} # v4\n {8}with:\n {10}persist-credentials: false/,
+    /uses: actions\/checkout@[0-9a-f]{40} # v7\n {8}with:\n {10}persist-credentials: false/,
   );
   assert.deepEqual(
     [...job.matchAll(/^ {8}run: (.*)$/gm)].map((match) => match[1]),

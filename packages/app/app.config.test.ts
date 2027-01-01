@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Load the copies the Expo CLI uses for prebuild, not older hoisted ones.
 const requireFromExpo = createRequire(require.resolve("expo/package.json"));
@@ -160,6 +160,7 @@ it("the fork variant installs beside the store app: its own name and package, no
       name: exp.name,
       icon: exp.android.icon,
       foreground: exp.android.adaptiveIcon.foregroundImage,
+      monochrome: exp.android.adaptiveIcon.monochromeImage,
       background: exp.android.adaptiveIcon.backgroundColor,
       androidPackage: exp.android.package,
       iosBundle: exp.ios.bundleIdentifier,
@@ -172,6 +173,7 @@ it("the fork variant installs beside the store app: its own name and package, no
       name: "AI",
       icon: "./assets/images/flavours-launcher.png",
       foreground: "./assets/images/flavours-launcher.png",
+      monochrome: undefined,
       background: "#ffffff",
       androidPackage: "sh.paseo.fork",
       iosBundle: "sh.paseo.fork",
@@ -196,12 +198,38 @@ it("the production variant is still the store app", async () => {
   try {
     forgetAppConfig();
     const { exp } = await getPrebuildConfigAsync(__dirname, { platforms: ["android"] });
-    expect({ name: exp.name, androidPackage: exp.android.package }).toEqual({
+    expect({
+      name: exp.name,
+      androidPackage: exp.android.package,
+      forkBuild: exp.extra.forkBuild,
+    }).toEqual({
       name: "Paseo",
       androidPackage: "sh.paseo",
+      forkBuild: false,
     });
+    expect(exp.android.adaptiveIcon.monochromeImage).toBe(
+      "./assets/images/android-icon-monochrome.png",
+    );
   } finally {
     if (before !== undefined) process.env.APP_VARIANT = before;
+    forgetAppConfig();
+  }
+}, 30_000);
+
+it("keeps the Android nightly launcher and splash together when APP_VARIANT is fork", async () => {
+  vi.stubEnv("APP_VARIANT", "fork");
+  vi.stubEnv("PASEO_ANDROID_NIGHTLY", "1");
+  vi.stubEnv("PASEO_NIGHTLY_VERSION", "0.23.3-nightly.20261231.1");
+  try {
+    forgetAppConfig();
+    const { exp } = await getPrebuildConfigAsync(__dirname, { platforms: ["android"] });
+    expect(exp.android.package).toBe("sh.paseo.nightly");
+    expect(exp.android.adaptiveIcon.foregroundImage).toBe(
+      "./assets/images/android-icon-foreground.png",
+    );
+    expect(exp.extra.forkBuild).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
     forgetAppConfig();
   }
 }, 30_000);
